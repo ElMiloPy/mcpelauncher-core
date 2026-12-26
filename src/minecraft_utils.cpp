@@ -23,7 +23,9 @@
 #include <pthread.h>
 #endif
 #include <unistd.h>
+#ifndef _WIN32
 #include <sys/wait.h>
+#endif
 #include <sys/stat.h>
 #include <stdexcept>
 #include <cstring>
@@ -32,7 +34,11 @@
 #include <jnivm.h>
 
 void MinecraftUtils::workaroundLocaleBug() {
+#ifdef _WIN32
+    _putenv_s("LC_ALL", "C");
+#else
     setenv("LC_ALL", "C", 1);  // HACK: Force set locale to one recognized by MCPE so that the outdated C++ standard library MCPE uses doesn't fail to find one
+#endif
 }
 
 static bool ReadEnvFlag(const char* name, bool def = false) {
@@ -56,6 +62,9 @@ void* MinecraftUtils::loadLibM() {
     void* libmLib = HybrisUtils::loadLibraryOS("libm.so", "libm.dylib", libm_symbols, std::unordered_map<std::string, void*>{{std::string("sincos"), (void*)__sincos}, {std::string("sincosf"), (void*)__sincosf}});
 #elif defined(__FreeBSD__)
     void* libmLib = HybrisUtils::loadLibraryOS("libm.so", "libm.so", libm_symbols);
+#elif defined(_WIN32)
+    // libm functions live in the C runtime on Windows.
+    void* libmLib = HybrisUtils::loadLibraryOS("libm.so", "msvcrt.dll", libm_symbols);
 #else
     void* libmLib = HybrisUtils::loadLibraryOS("libm.so", "libm.so.6", libm_symbols);
 #endif
@@ -142,6 +151,11 @@ static std::string getUiExecutablePath() {
 }
 
 static void requestGoogleCredentials(void (*onsuccess)(GoogleCredentials creds), void (*onfailure)(const char* error)) {
+#ifdef _WIN32
+    (void)onsuccess;
+    onfailure("Google credentials helper is not available on Windows");
+    return;
+#else
     const void* caller_addr = __builtin_return_address(0);
     Dl_info info;
     if(linker::dladdr(caller_addr, &info) != 0) {
@@ -250,6 +264,7 @@ static void requestGoogleCredentials(void (*onsuccess)(GoogleCredentials creds),
         Log::error("Launcher", "Google credentials requested from unknown caller");
         onfailure("Unknown caller");
     }
+#endif
 }
 template<bool isStatic, bool isGetter, bool isSetter, typename T> struct ModHandle;
 template<typename T> struct ModHandle<true, false, false, T> : public jnivm::MethodHandle {
@@ -401,13 +416,13 @@ std::unordered_map<std::string, void*> MinecraftUtils::getApi() {
         auto&& def = [](void* user, void* orig) {
             *(void**)user = orig;
         };
-        preinitHooks[name] = {sym, orig, orig ? def : nullptr};
+        preinitHooks[name] = {sym, orig, orig ? def : (void (*)(void*, void*))nullptr};
     };
 
     syms["mcpelauncher_hook"] = (void*)(void* (*)(void*, void*, void**))[](void* sym, void* hook, void** orig) {
-        Dl_info i;
+        linker::Dl_info i;
         if(!linker::dladdr(sym, &i)) {
-            Log::error("Hook", "Failed to resolve hook for symbol %lx", (long unsigned)sym);
+            Log::error("Hook", "Failed to resolve hook for symbol %lx", (unsigned long)(uintptr_t)sym);
             return (void*)nullptr;
         }
         void* handle = linker::dlopen(i.dli_fname, 0);
@@ -447,9 +462,9 @@ std::unordered_map<std::string, void*> MinecraftUtils::getApi() {
         return memcpy(address, data, size);
     };
 #endif
-    syms["mcpelauncher_host_dlopen"] = (void*)dlopen;
-    syms["mcpelauncher_host_dlsym"] = (void*)dlsym;
-    syms["mcpelauncher_host_dlclose"] = (void*)dlclose;
+    syms["mcpelauncher_host_dlopen"] = (void*)linker::dlopen;
+    syms["mcpelauncher_host_dlsym"] = (void*)linker::dlsym;
+    syms["mcpelauncher_host_dlclose"] = (void*)linker::dlclose;
     syms["mcpelauncher_relocate"] = (void*)+[](void* handle, const char* name, void* hook) {
         linker::relocate(handle, {{name, hook}});
     };

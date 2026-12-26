@@ -1,7 +1,11 @@
 #include <mcpelauncher/hybris_utils.h>
 #include <mcpelauncher/path_helper.h>
 #include <log.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <mcpelauncher/linker.h>
 
 const char* HybrisUtils::TAG = "LinkerUtils";
@@ -17,7 +21,11 @@ bool HybrisUtils::loadLibrary(std::string path) {
 }
 
 void* HybrisUtils::loadLibraryOS(const char *name, std::string const &path, const char** symbols, std::unordered_map<std::string, void*> syms) {
+#ifdef _WIN32
+    void* handle = (void*)LoadLibraryA(path.c_str());
+#else
     void* handle = dlopen(path.c_str(), RTLD_LAZY);
+#endif
     if (handle == nullptr) {
         Log::error(TAG, "Failed to load OS library %s", path.c_str());
         return nullptr;
@@ -28,7 +36,11 @@ void* HybrisUtils::loadLibraryOS(const char *name, std::string const &path, cons
         const char* sym = symbols[i];
         if (sym == nullptr)
             break;
+#ifdef _WIN32
+        void* ptr = (void*)GetProcAddress((HMODULE)handle, sym);
+#else
         void* ptr = dlsym(handle, sym);
+#endif
         if (ptr)
             syms[sym] = ptr;
         i++;

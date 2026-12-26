@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef _WIN32
+#include "hook_win32.h"
+#else
+
 #include <string>
 #include <vector>
 #include <map>
@@ -118,3 +122,4 @@ public:
     static std::string translateConstructorName(const char *name);
 
 };
+#endif // _WIN32

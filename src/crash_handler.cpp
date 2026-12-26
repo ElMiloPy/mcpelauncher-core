@@ -4,8 +4,10 @@
 #include <cstdio>
 #include <cstring>
 #include <csignal>
+#ifndef _WIN32
 #include <cxxabi.h>
 #include <execinfo.h>
+#endif
 #include <mcpelauncher/linker.h>
 #include <thread>
 #include <mcpelauncher/patch_utils.h>
@@ -15,7 +17,7 @@ bool CrashHandler::hasCrashed = false;
 
 void CrashHandler::handleSignal(int signal, void *aptr) {
     printf("Signal %i received\n", signal);
-
+#ifndef _WIN32
     struct sigaction act;
     act.sa_handler = nullptr;
     sigemptyset(&act.sa_mask);
@@ -25,6 +27,7 @@ void CrashHandler::handleSignal(int signal, void *aptr) {
     sigaction(SIGFPE, &act, 0);
     sigaction(SIGBUS, &act, 0);
     sigaction(SIGILL, &act, 0);
+#endif
 
     if (hasCrashed)
         return;
@@ -40,6 +43,11 @@ void CrashHandler::handleSignal(int signal, void *aptr) {
         _Exit(signal);
     }).detach();
 
+#ifdef _WIN32
+    (void)aptr;
+    fflush(stdout);
+    _Exit(signal);
+#else
 #if defined(__x86_64__) && defined(__APPLE__)
     // called by more detailed signalhandler with correct stack address
     void** ptr = (void**)aptr;
@@ -82,6 +90,7 @@ void CrashHandler::handleSignal(int signal, void *aptr) {
     printf("program failed with unix signal number: %d\n", signal);
     fflush(stdout);
     _Exit(signal);
+#endif
 }
 
 #if defined(__linux__) && defined(__x86_64__)
@@ -190,6 +199,11 @@ void CrashHandler::handle_fault(int sig, void *si, void *ucp) {
 }
 
 void CrashHandler::registerCrashHandler() {
+#ifdef _WIN32
+    // No POSIX signal machinery on Windows; crash reporting is a
+    // no-op for now (Wine reports unhandled exceptions itself).
+    return;
+#else
     struct sigaction act;
     sigemptyset(&act.sa_mask);
 #if (defined(__x86_64__) || defined(__aarch64__)) && (defined(__APPLE__) || defined(__linux__))
@@ -222,4 +236,5 @@ void CrashHandler::registerCrashHandler() {
         sigaction(SIGSYS, &act, 0);
 #endif
     }
+#endif // _WIN32
 }

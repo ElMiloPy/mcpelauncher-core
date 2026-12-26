@@ -2,7 +2,9 @@
 #include <log.h>
 #include <mcpelauncher/linker.h>
 #include <dirent.h>
+#ifndef _WIN32
 #include <elf.h>
+#endif
 #include <queue>
 #include <mcpelauncher/hook.h>
 #include <mcpelauncher/minecraft_utils.h>
@@ -110,6 +112,10 @@ void ModLoader::loadModsFromDirectory(std::string const& path, bool preinit) {
 }
 
 std::vector<std::string> ModLoader::getModDependencies(std::string const& path) {
+#ifdef _WIN32
+    (void)path;
+    return {}; // Win32ElfRegistry resolves DT_NEEDED itself.
+#else
     ElfW(Ehdr) header;
     FILE* file = fopen(path.c_str(), "r");
     if (file == nullptr) {
@@ -181,4 +187,5 @@ std::vector<std::string> ModLoader::getModDependencies(std::string const& path) 
             ret.emplace_back(&strtab[dynamicData[i].d_un.d_val]);
     }
     return ret;
+#endif
 }
